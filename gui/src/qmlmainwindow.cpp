@@ -1,4 +1,5 @@
 #include "qmlmainwindow.h"
+#include "motioninterp.h"
 #include "qmlbackend.h"
 #include "qmlsvgprovider.h"
 #include "chiaki/log.h"
@@ -2678,6 +2679,8 @@ QmlMainWindow::~QmlMainWindow()
     }
     pl_cache_destroy(&placebo_cache);
     pl_queue_destroy(&placebo_queue);
+    delete motion_interp;
+    motion_interp = nullptr;
     pl_renderer_destroy(&placebo_renderer);
     // User shader hooks hold a reference to the GPU (their descriptors destroy
     // buffers/textures via p->gpu), so they must be released before the GPU is.
@@ -2949,6 +2952,10 @@ static const struct pl_filter_config *frame_mixer_config(Settings *settings)
         return pl_find_filter_config("linear", PL_FILTER_FRAME_MIXING);
     case PlaceboFrameMixer::Cubic:
         return pl_find_filter_config("cubic", PL_FILTER_FRAME_MIXING);
+    case PlaceboFrameMixer::Motion:
+        // The queue only needs one frame on each side of the vsync; the
+        // actual mixing is done by MotionInterpolator in render().
+        return pl_find_filter_config("linear", PL_FILTER_FRAME_MIXING);
     }
 
     return pl_find_filter_config("oversample", PL_FILTER_FRAME_MIXING);
@@ -5116,6 +5123,7 @@ renderer_backend_ready:
     );
 
     placebo_queue = pl_queue_create(placeboGpu());
+    motion_interp = new MotionInterpolator(placeboGpu(), placebo_log);
 
     if (render_backend == RenderBackend::Vulkan) {
         struct pl_vulkan_sem_params sem_params = {
@@ -7614,7 +7622,19 @@ void QmlMainWindow::render()
         logLatencyStats("render_prep", render_call_begin_us - render_entry_us_local);
     if (render_call_begin_us >= render_setup_begin_us)
         logRenderSetupStats(render_call_begin_us, render_call_begin_us - render_setup_begin_us);
-    if (!(bypass_frame_queue
+    // Motion-compensated frame generation: synthesise the in-between frame
+    // from the two real frames around this vsync. Falls back to the normal
+    // mixer path whenever it cannot (startup, lost frames, GPU limits...).
+    bool motion_rendered = false;
+    if (!bypass_frame_queue && motion_interp && settings &&
+        settings->GetPlaceboFrameMixer() == PlaceboFrameMixer::Motion &&
+        params.frame_mixer && frame_mix.num_frames >= 2) {
+        motion_interp->setQuality(static_cast<MotionInterpolator::Quality>(
+            qBound(0, settings->GetMotionInterpolationQuality(), 2)));
+        motion_interp->setDebugTint(settings->GetMotionInterpolationDebugTint());
+        motion_rendered = motion_interp->render(placebo_renderer, &frame_mix, &target_frame, &params);
+    }
+    if (!motion_rendered && !(bypass_frame_queue
         ? pl_render_image(placebo_renderer, &direct_render_frame, &target_frame, &params)
         : pl_render_image_mix(placebo_renderer, &frame_mix, &target_frame, &params)))
     {
