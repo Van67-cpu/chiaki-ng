@@ -982,7 +982,7 @@ DialogView {
 
                     C.ComboBox {
                         Layout.preferredWidth: 400
-                        model: [qsTr("None"), qsTr("Oversample"), qsTr("Hermite"), qsTr("Linear"), qsTr("Cubic")]
+                        model: [qsTr("None"), qsTr("Oversample"), qsTr("Hermite"), qsTr("Linear"), qsTr("Cubic"), qsTr("Motion (frame generation)")]
                         enabled: !Chiaki.settings.directFrameMapping
                         currentIndex: Chiaki.settings.directFrameMapping ? 0 : Chiaki.settings.placeboFrameMixer
                         onActivated: index => Chiaki.settings.placeboFrameMixer = index
@@ -990,7 +990,28 @@ DialogView {
 
                     Label {
                         Layout.alignment: Qt.AlignRight
-                        text: qsTr("(None)")
+                        text: Chiaki.settings.directFrameMapping ? qsTr("(turn off Direct Mapping to use)") : qsTr("(None)")
+                    }
+
+                    Label {
+                        Layout.alignment: Qt.AlignRight
+                        text: qsTr("Frame Generation Quality:")
+                        visible: Chiaki.settings.placeboFrameMixer === 5
+                    }
+
+                    C.ComboBox {
+                        Layout.preferredWidth: 400
+                        visible: Chiaki.settings.placeboFrameMixer === 5
+                        model: [qsTr("Fast"), qsTr("Balanced"), qsTr("Quality")]
+                        currentIndex: Chiaki.settings.motionInterpolationQuality
+                        onActivated: index => Chiaki.settings.motionInterpolationQuality = index
+                    }
+
+                    C.CheckBox {
+                        visible: Chiaki.settings.placeboFrameMixer === 5
+                        text: qsTr("Tint generated frames")
+                        checked: Chiaki.settings.motionInterpolationDebugTint
+                        onToggled: Chiaki.settings.motionInterpolationDebugTint = checked
                     }
 
                     Label {
