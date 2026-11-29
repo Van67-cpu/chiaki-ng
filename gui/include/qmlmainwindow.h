@@ -38,6 +38,7 @@ extern "C" {
 Q_DECLARE_LOGGING_CATEGORY(chiakiGui);
 
 class Settings;
+class MotionInterpolator;
 class StreamSession;
 class QmlBackend;
 class QOffscreenSurface;
@@ -343,6 +344,7 @@ private:
     pl_swapchain placebo_swapchain = {};
     pl_renderer placebo_renderer = {};
     pl_queue placebo_queue = {};
+    MotionInterpolator *motion_interp = nullptr;
     std::array<pl_tex, 8> placebo_tex{};
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     int vk_decode_queue_index = -1;

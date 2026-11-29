@@ -100,6 +100,8 @@ class QmlSettings : public QObject
 	Q_PROPERTY(int placeboPlaneDownscaler READ placeboPlaneDownscaler WRITE setPlaceboPlaneDownscaler NOTIFY placeboPlaneDownscalerChanged)
 	Q_PROPERTY(int placeboFrameMixer READ placeboFrameMixer WRITE setPlaceboFrameMixer NOTIFY placeboFrameMixerChanged)
 	Q_PROPERTY(bool directFrameMapping READ directFrameMapping WRITE setDirectFrameMapping NOTIFY directFrameMappingChanged)
+	Q_PROPERTY(int motionInterpolationQuality READ motionInterpolationQuality WRITE setMotionInterpolationQuality NOTIFY motionInterpolationChanged)
+	Q_PROPERTY(bool motionInterpolationDebugTint READ motionInterpolationDebugTint WRITE setMotionInterpolationDebugTint NOTIFY motionInterpolationChanged)
 	Q_PROPERTY(bool placeboDeinterlaceEnabled READ placeboDeinterlaceEnabled WRITE setPlaceboDeinterlaceEnabled NOTIFY placeboDeinterlaceEnabledChanged)
 	Q_PROPERTY(int placeboDeinterlacePreset READ placeboDeinterlacePreset WRITE setPlaceboDeinterlacePreset NOTIFY placeboDeinterlacePresetChanged)
 	Q_PROPERTY(int placeboDeinterlaceAlgorithm READ placeboDeinterlaceAlgorithm WRITE setPlaceboDeinterlaceAlgorithm NOTIFY placeboDeinterlaceAlgorithmChanged)
@@ -347,6 +349,10 @@ public:
     int placeboFrameMixer() const;
     bool directFrameMapping() const;
     void setDirectFrameMapping(bool enabled);
+    int motionInterpolationQuality() const { return settings->GetMotionInterpolationQuality(); }
+    void setMotionInterpolationQuality(int q) { settings->SetMotionInterpolationQuality(q); emit motionInterpolationChanged(); }
+    bool motionInterpolationDebugTint() const { return settings->GetMotionInterpolationDebugTint(); }
+    void setMotionInterpolationDebugTint(bool e) { settings->SetMotionInterpolationDebugTint(e); emit motionInterpolationChanged(); }
     void setPlaceboFrameMixer(int mixer);
 
     bool placeboDeinterlaceEnabled() const;
@@ -703,6 +709,7 @@ signals:
     void placeboDownscalerChanged();
     void placeboPlaneDownscalerChanged();
     void placeboFrameMixerChanged();
+    void motionInterpolationChanged();
     void directFrameMappingChanged();
     void placeboDeinterlaceEnabledChanged();
     void placeboDeinterlacePresetChanged();

@@ -116,7 +116,8 @@ enum class PlaceboFrameMixer {
 	Oversample,
 	Hermite,
 	Linear,
-	Cubic
+	Cubic,
+	Motion // motion-compensated frame generation (motioninterp.cpp)
 };
 
 enum class PlaceboDeinterlacePreset {
@@ -520,6 +521,11 @@ class Settings : public QObject
 		PlaceboFrameMixer GetPlaceboFrameMixer() const;
 		bool GetDirectFrameMapping() const { return settings.value("settings/direct_frame_mapping", true).toBool(); }
 		void SetDirectFrameMapping(bool enabled) { settings.setValue("settings/direct_frame_mapping", enabled); }
+		// Motion-compensated frame generation (PlaceboFrameMixer::Motion)
+		int GetMotionInterpolationQuality() const { return settings.value("settings/motion_interp_quality", 1).toInt(); }
+		void SetMotionInterpolationQuality(int q) { settings.setValue("settings/motion_interp_quality", q); }
+		bool GetMotionInterpolationDebugTint() const { return settings.value("settings/motion_interp_debug_tint", false).toBool(); }
+		void SetMotionInterpolationDebugTint(bool e) { settings.setValue("settings/motion_interp_debug_tint", e); }
 		void SetPlaceboFrameMixer(PlaceboFrameMixer frame_mixer);
 
 		bool GetPlaceboDeinterlaceEnabled() const;
