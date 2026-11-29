@@ -99,12 +99,12 @@ jobs:
 
       - name: Setup shaderc
         run: |
-          $ProgressPreference = 'SilentlyContinue'
-          $url = ((Invoke-WebRequest -UseBasicParsing -Uri "https://storage.googleapis.com/shaderc/badges/build_link_windows_vs2019_release.html").Content | Select-String -Pattern 'url=(.*)"').Matches.Groups[1].Value
-          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile .\shaderc.zip
-          Expand-Archive -LiteralPath "shaderc.zip" -DestinationPath "."
-          cp "./install/*" "./${{ env.dep_folder }}" -Force -Recurse
-          rm "./install" -r -force
+          # The old storage.googleapis.com badge link was removed upstream.
+          # The Vulkan SDK installed above already ships shaderc (headers in
+          # Include\shaderc, shaderc_shared.lib in Lib, the DLL in Bin).
+          New-Item -ItemType Directory -Force -Path "./${{ env.dep_folder }}/bin" | Out-Null
+          cp "${{ env.VULKAN_SDK }}Bin\shaderc_shared.dll" "./${{ env.dep_folder }}/bin/" -Force
+          ls "${{ env.VULKAN_SDK }}Lib\shaderc*"
 
       - name: Make build directory
         run: |
