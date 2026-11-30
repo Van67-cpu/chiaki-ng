@@ -1016,6 +1016,25 @@ DialogView {
 
                     Label {
                         Layout.alignment: Qt.AlignRight
+                        text: qsTr("Frame Generation Latency:")
+                        visible: Chiaki.settings.placeboFrameMixer === 5
+                    }
+
+                    C.ComboBox {
+                        Layout.preferredWidth: 400
+                        visible: Chiaki.settings.placeboFrameMixer === 5
+                        model: [qsTr("Smooth (interpolate, +~8 ms)"), qsTr("Low latency (predict, no extra wait)")]
+                        currentIndex: Chiaki.settings.motionInterpolationLowLatency ? 1 : 0
+                        onActivated: index => Chiaki.settings.motionInterpolationLowLatency = (index === 1)
+                    }
+
+                    Label {
+                        visible: Chiaki.settings.placeboFrameMixer === 5
+                        text: qsTr("Low latency may show more artifacts")
+                    }
+
+                    Label {
+                        Layout.alignment: Qt.AlignRight
                         text: qsTr("Renderer Backend:")
                     }
 
@@ -2427,6 +2446,38 @@ DialogView {
                                         event.accepted = true;
                                         break;
                                 }
+                            }
+                        }
+                        RowLayout {
+                            Layout.columnSpan: 3
+                            spacing: 20
+                            CheckBox {
+                                text: qsTr("Mouse aim (mouse = right stick, L-click = R2, R-click = L2, F8 = free mouse)")
+                                checked: Chiaki.settings.mouseAimEnabled
+                                onToggled: Chiaki.settings.mouseAimEnabled = checked
+                                Material.roundedScale: Material.SmallScale
+                            }
+                        }
+                        RowLayout {
+                            Layout.columnSpan: 3
+                            spacing: 20
+                            visible: Chiaki.settings.mouseAimEnabled
+                            Label {
+                                text: qsTr("Mouse sensitivity: %1").arg(Chiaki.settings.mouseAimSensitivity)
+                            }
+                            Slider {
+                                Layout.preferredWidth: 300
+                                from: 1
+                                to: 100
+                                stepSize: 1
+                                value: Chiaki.settings.mouseAimSensitivity
+                                onMoved: Chiaki.settings.mouseAimSensitivity = value
+                            }
+                            CheckBox {
+                                text: qsTr("Invert Y")
+                                checked: Chiaki.settings.mouseAimInvertY
+                                onToggled: Chiaki.settings.mouseAimInvertY = checked
+                                Material.roundedScale: Material.SmallScale
                             }
                         }
                         Repeater {
