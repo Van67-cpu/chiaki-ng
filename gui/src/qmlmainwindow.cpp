@@ -1,5 +1,7 @@
 #include "qmlmainwindow.h"
 #include "motioninterp.h"
+#include <QCursor>
+#include <cmath>
 #include "qmlbackend.h"
 #include "qmlsvgprovider.h"
 #include "chiaki/log.h"
@@ -7632,6 +7634,7 @@ void QmlMainWindow::render()
         motion_interp->setQuality(static_cast<MotionInterpolator::Quality>(
             qBound(0, settings->GetMotionInterpolationQuality(), 2)));
         motion_interp->setDebugTint(settings->GetMotionInterpolationDebugTint());
+        motion_interp->setLowLatency(settings->GetMotionInterpolationLowLatency());
         motion_rendered = motion_interp->render(placebo_renderer, &frame_mix, &target_frame, &params);
     }
     if (!motion_rendered && !(bypass_frame_queue
@@ -7671,6 +7674,13 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
 {
     if (event->modifiers() == Qt::NoModifier) {
         switch (event->key()) {
+        case Qt::Key_F8:
+            if (session && session->MouseAimEnabled()) {
+                mouse_aim_captured = !mouse_aim_captured;
+                setCursor(mouse_aim_captured ? Qt::BlankCursor : Qt::ArrowCursor);
+                return true;
+            }
+            break;
         case Qt::Key_F11:
             if (windowState() != Qt::WindowFullScreen)
                 fullscreenTime();
@@ -7730,6 +7740,23 @@ bool QmlMainWindow::event(QEvent *event)
         if (static_cast<QMouseEvent*>(event)->source() != Qt::MouseEventNotSynthesized)
             return true;
         if (session && !grab_input) {
+            // Mouse aim: keep the cursor locked in the middle of the window and
+            // turn every movement into right-stick input. F8 releases the mouse.
+            if (event->type() == QEvent::MouseMove && session->MouseAimEnabled()) {
+                if (mouse_aim_captured && isActive()) {
+                    const QPointF center(width() / 2.0, height() / 2.0);
+                    const QPointF p = static_cast<QMouseEvent*>(event)->position();
+                    const double dx = p.x() - center.x();
+                    const double dy = p.y() - center.y();
+                    if (std::abs(dx) >= 0.5 || std::abs(dy) >= 0.5) {
+                        session->HandleMouseAimDelta(dx * devicePixelRatio(), dy * devicePixelRatio());
+                        QCursor::setPos(screen(), mapToGlobal(center.toPoint()));
+                    }
+                    if (cursor().shape() != Qt::BlankCursor)
+                        setCursor(Qt::BlankCursor);
+                }
+                return true;
+            }
             if (event->type() == QEvent::MouseMove)
                 session->HandleMouseMoveEvent(static_cast<QMouseEvent*>(event), width(), height());
             else if (event->type() == QEvent::MouseButtonPress)

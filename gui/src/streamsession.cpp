@@ -303,6 +303,9 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	const bool keyboard_controller_enabled_setting = settings->GetKeyboardEnabled();
 	this->keyboard_controller_enabled = keyboard_controller_enabled_setting;
 	this->mouse_touch_enabled = settings->GetMouseTouchEnabled();
+	this->mouse_aim_enabled = settings->GetMouseAimEnabled();
+	this->mouse_aim_sensitivity = settings->GetMouseAimSensitivity();
+	this->mouse_aim_invert_y = settings->GetMouseAimInvertY();
 	this->enable_keyboard = false;
 	this->enable_dualsense = true;
 	this->enable_idr_on_fec_failure = settings->GetIDROnFECFailureEnabled();
@@ -462,6 +465,9 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 #endif
 	audio_buffer_size = connect_info.audio_buffer_size;
 	mouse_touch_enabled = connect_info.mouse_touch_enabled;
+	mouse_aim_enabled = connect_info.mouse_aim_enabled;
+	mouse_aim_sensitivity = std::clamp(connect_info.mouse_aim_sensitivity, 1, 100);
+	mouse_aim_invert_y = connect_info.mouse_aim_invert_y;
 	keyboard_controller_enabled = connect_info.keyboard_controller_enabled;
 	host = connect_info.host;
 	QByteArray host_str = connect_info.host.toUtf8();
@@ -514,6 +520,15 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 
 	chiaki_controller_state_set_idle(&keyboard_state);
 	chiaki_controller_state_set_idle(&touch_state);
+	chiaki_controller_state_set_idle(&mouse_aim_state);
+	if(mouse_aim_enabled)
+	{
+		mouse_aim_timer = new QTimer(this);
+		mouse_aim_timer->setTimerType(Qt::PreciseTimer);
+		mouse_aim_timer->setInterval(4);
+		connect(mouse_aim_timer, &QTimer::timeout, this, &StreamSession::MouseAimTick);
+		mouse_aim_timer->start();
+	}
 	touch_tracker=QMap<int, uint8_t>();
 	mouse_touch_id=-1;
 	dpad_touch_id =-1;
@@ -898,8 +913,59 @@ void StreamSession::GoHome()
 	chiaki_session_go_home(&session);
 }
 
+void StreamSession::HandleMouseAimDelta(double dx, double dy)
+{
+	if(!mouse_aim_enabled)
+		return;
+	mouse_aim_acc_x += dx;
+	mouse_aim_acc_y += mouse_aim_invert_y ? -dy : dy;
+}
+
+void StreamSession::MouseAimTick()
+{
+	// Convert the mouse movement of the last tick into a stick deflection.
+	// Pixels moved per tick -> speed; a small offset jumps over the game's
+	// stick deadzone so slow movements still turn the camera, and a short
+	// smoothing keeps it from stuttering between USB polls.
+	const double sens = mouse_aim_sensitivity / 40.0;
+	auto axis = [sens](double px) -> float {
+		if(px == 0.0)
+			return 0.f;
+		const double mag = std::min(1.0, 0.18 + std::pow(std::abs(px) * 0.06 * sens, 0.85));
+		return float(px < 0 ? -mag : mag);
+	};
+	float x = axis(mouse_aim_acc_x);
+	float y = axis(mouse_aim_acc_y);
+	mouse_aim_acc_x = mouse_aim_acc_y = 0.0;
+	const float sx = 0.65f * x + 0.35f * mouse_aim_prev_x;
+	const float sy = 0.65f * y + 0.35f * mouse_aim_prev_y;
+	mouse_aim_prev_x = x;
+	mouse_aim_prev_y = y;
+	const int16_t nx = (std::abs(sx) < 0.02f) ? 0 : int16_t(std::clamp(sx, -1.f, 1.f) * 0x7fff);
+	const int16_t ny = (std::abs(sy) < 0.02f) ? 0 : int16_t(std::clamp(sy, -1.f, 1.f) * 0x7fff);
+	if(nx == mouse_aim_state.right_x && ny == mouse_aim_state.right_y)
+		return;
+	mouse_aim_state.right_x = nx;
+	mouse_aim_state.right_y = ny;
+	SendFeedbackState();
+}
+
 void StreamSession::HandleMousePressEvent(QMouseEvent *event)
 {
+	if(mouse_aim_enabled)
+	{
+		switch(event->button())
+		{
+			case Qt::LeftButton: mouse_aim_state.r2_state = 0xff; break;
+			case Qt::RightButton: mouse_aim_state.l2_state = 0xff; break;
+			case Qt::MiddleButton: mouse_aim_state.buttons |= CHIAKI_CONTROLLER_BUTTON_R3; break;
+			case Qt::BackButton: mouse_aim_state.buttons |= CHIAKI_CONTROLLER_BUTTON_L1; break;
+			case Qt::ForwardButton: mouse_aim_state.buttons |= CHIAKI_CONTROLLER_BUTTON_R1; break;
+			default: break;
+		}
+		SendFeedbackState();
+		return;
+	}
 	if(!mouse_touch_enabled)
 		return;
 	// left button for touchpad gestures, others => touchpad click
@@ -910,6 +976,20 @@ void StreamSession::HandleMousePressEvent(QMouseEvent *event)
 
 void StreamSession::HandleMouseReleaseEvent(QMouseEvent *event)
 {
+	if(mouse_aim_enabled)
+	{
+		switch(event->button())
+		{
+			case Qt::LeftButton: mouse_aim_state.r2_state = 0; break;
+			case Qt::RightButton: mouse_aim_state.l2_state = 0; break;
+			case Qt::MiddleButton: mouse_aim_state.buttons &= ~CHIAKI_CONTROLLER_BUTTON_R3; break;
+			case Qt::BackButton: mouse_aim_state.buttons &= ~CHIAKI_CONTROLLER_BUTTON_L1; break;
+			case Qt::ForwardButton: mouse_aim_state.buttons &= ~CHIAKI_CONTROLLER_BUTTON_R1; break;
+			default: break;
+		}
+		SendFeedbackState();
+		return;
+	}
 	if(!mouse_touch_enabled)
 		return;
 	// left button => end of touchpad gesture
@@ -927,7 +1007,7 @@ void StreamSession::HandleMouseReleaseEvent(QMouseEvent *event)
 
 void StreamSession::HandleMouseMoveEvent(QMouseEvent *event, qreal width, qreal height)
 {
-	if(!mouse_touch_enabled)
+	if(mouse_aim_enabled || !mouse_touch_enabled)
 		return;
 	// left button with move => touchpad gesture, otherwise ignore
 	if (event->buttons() == Qt::LeftButton)
@@ -1285,6 +1365,7 @@ void StreamSession::DpadSendFeedbackState()
 #endif
 	chiaki_controller_state_or(&state, &state, &keyboard_state);
 	chiaki_controller_state_or(&state, &state, &touch_state);
+	chiaki_controller_state_or(&state, &state, &mouse_aim_state);
 
 	if(input_block)
 	{
@@ -1341,6 +1422,7 @@ void StreamSession::SendFeedbackState()
 #endif
 	chiaki_controller_state_or(&state, &state, &keyboard_state);
 	chiaki_controller_state_or(&state, &state, &touch_state);
+	chiaki_controller_state_or(&state, &state, &mouse_aim_state);
 
 	if(input_block)
 	{

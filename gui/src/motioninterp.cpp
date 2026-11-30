@@ -64,7 +64,7 @@ std::string costFunction(int window)
 } // namespace
 
 MotionInterpolator::MotionInterpolator(pl_gpu gpu, pl_log log)
-	: gpu(gpu), log(log)
+	: gpu(gpu)
 {
 	dp = pl_dispatch_create(log, gpu);
 	fmt_rgba16f = pl_find_fmt(gpu, PL_FMT_FLOAT, 4, 16, 16,
@@ -420,6 +420,149 @@ bool MotionInterpolator::present(pl_renderer renderer, pl_tex image, const struc
 	return pl_render_image(renderer, &src, target, &p);
 }
 
+MotionInterpolator::CachedFrame *MotionInterpolator::findCached(uint64_t sig)
+{
+	if (!sig)
+		return nullptr;
+	for (auto &c : cache) {
+		if (c.valid && c.signature == sig)
+			return &c;
+	}
+	return nullptr;
+}
+
+bool MotionInterpolator::showReal(pl_renderer renderer, const struct pl_frame *f,
+                                  const struct pl_frame *target, const struct pl_render_params *params)
+{
+	struct pl_render_params p = *params;
+	p.frame_mixer = nullptr;
+	if (!pl_render_image(renderer, f, target, &p)) {
+		stat.fallback++;
+		return false;
+	}
+	stat.passthrough++;
+	return true;
+}
+
+bool MotionInterpolator::ensureSize(int w, int h)
+{
+	if (w == width && h == height)
+		return true;
+	reset();
+	newest_sig = previous_sig = 0;
+	width = w;
+	height = h;
+	int lw = w, lh = h;
+	bool ok = ensureTex(&output, w, h, fmt_rgba16f);
+	for (int l = 0; l < 3 && ok; l++) {
+		lw = std::max(1, lw / 2);
+		lh = std::max(1, lh / 2);
+		ok = ensureTex(&flow[l], lw, lh, fmt_rgba16f) && ensureTex(&flow_tmp[l], lw, lh, fmt_rgba16f);
+	}
+	if (!ok)
+		width = height = 0;
+	return ok;
+}
+
+bool MotionInterpolator::warpExtrapolate(CachedFrame *p, CachedFrame *a, float s)
+{
+	// The motion field was estimated with t = 1, so it lives on A's grid and
+	// describes the motion from P (one frame ago) to A (now). Predict the
+	// image `s` frames after A by pushing A further along that motion.
+	const int finest = qualityParams(quality).refine_full ? 0 : 1;
+	float one = 1.f;
+	float tint = debug_tint ? 1.f : 0.f;
+
+	struct pl_shader_var vars[3] = {};
+	vars[0].var = pl_var_float("mi_t");
+	vars[0].data = &one;
+	vars[1].var = pl_var_float("mi_s");
+	vars[1].data = &s;
+	vars[1].dynamic = true;
+	vars[2].var = pl_var_float("mi_tint");
+	vars[2].data = &tint;
+
+	char header[1200];
+	std::snprintf(header, sizeof(header),
+		"%s"
+		"float mi_pix_cost(vec2 uv, vec2 v, vec2 px) {\n"
+		"    float c = 0.0;\n"
+		"    for (int y = -1; y <= 1; y++)\n"
+		"        for (int x = -1; x <= 1; x++) {\n"
+		"            vec2 o = vec2(float(x), float(y)) * px;\n"
+		"            vec3 a = texture(rgbA, uv - mi_t * v + o).rgb;\n"
+		"            vec3 b = texture(rgbB, uv + (1.0 - mi_t) * v + o).rgb;\n"
+		"            c += dot(abs(a - b), vec3(0.5, 1.0, 0.5));\n"
+		"        }\n"
+		"    return c / 18.0;\n"
+		"}\n",
+		kLumaWeights);
+
+	const char *body =
+		"vec2 px = 1.0 / vec2(textureSize(rgbB, 0));\n"
+		"vec2 fpx = 1.0 / vec2(textureSize(flowTex, 0));\n"
+		"vec2 v = texture(flowTex, pos).xy;\n"
+		"float bestc = mi_pix_cost(pos, v, px);\n"
+		"for (int y = -1; y <= 1; y++)\n"
+		"    for (int x = -1; x <= 1; x++) {\n"
+		"        if (x == 0 && y == 0) continue;\n"
+		"        vec2 cv = texture(flowTex, pos + vec2(float(x), float(y)) * fpx * 2.0).xy;\n"
+		"        float c = mi_pix_cost(pos, cv, px);\n"
+		"        if (c < bestc - 0.002) { bestc = c; v = cv; }\n"
+		"    }\n"
+		"vec4 current = texture(rgbB, pos);\n"
+		"vec4 predicted = texture(rgbB, pos - mi_s * v);\n"
+		// Where the motion is not trustworthy keep the newest real pixel.
+		"float w = smoothstep(0.06, 0.20, bestc);\n"
+		"color = mix(predicted, current, w);\n"
+		"color.rgb = mix(color.rgb, vec3(0.0, 1.0, 1.0), 0.12 * mi_tint);\n"
+		"color.a = 1.0;\n";
+
+	struct pl_shader_desc d[3] = {
+		sampledTex("rgbA", p->rgb),
+		sampledTex("rgbB", a->rgb),
+		sampledTex("flowTex", flow[finest]),
+	};
+	return runPass(output, "motioninterp extrapolate", header, body, d, 3, vars, 3);
+}
+
+bool MotionInterpolator::renderLowLatency(pl_renderer renderer, const struct pl_frame_mix *mix,
+                                          const struct pl_frame *target, const struct pl_render_params *params)
+{
+	// Newest decoded frame, even if its timestamp is still in the future:
+	// showing it now is what removes the waiting.
+	const int in = mix->num_frames - 1;
+	const uint64_t sn = mix->signatures[in];
+	if (sn != newest_sig) {
+		previous_sig = newest_sig;
+		newest_sig = sn;
+	}
+	const float s = float(std::clamp(-double(mix->timestamps[in]), 0.0, 0.75));
+	if (s < 0.05f)
+		return showReal(renderer, mix->frames[in], target, params);
+
+	const int w = int(std::lround(std::fabs(target->crop.x1 - target->crop.x0)));
+	const int h = int(std::lround(std::fabs(target->crop.y1 - target->crop.y0)));
+	if (w < 64 || h < 64 || !ensureSize(w, h))
+		return showReal(renderer, mix->frames[in], target, params);
+
+	CachedFrame *fa = prepareFrame(renderer, mix->frames[in], sn, target, params, w, h);
+	CachedFrame *fp = nullptr;
+	if (fa && in >= 1 && mix->signatures[in - 1] != sn)
+		fp = prepareFrame(renderer, mix->frames[in - 1], mix->signatures[in - 1], target, params, w, h);
+	else if (fa)
+		fp = findCached(previous_sig);
+	if (!fa || !fp || !fa->valid || fa->signature != sn || fp == fa)
+		return showReal(renderer, mix->frames[in], target, params);
+
+	if (!estimate(fp, fa, 1.0f) || !warpExtrapolate(fp, fa, s) || !present(renderer, output, target, params)) {
+		reset();
+		return showReal(renderer, mix->frames[in], target, params);
+	}
+	stat.extrapolated++;
+	return true;
+}
+
 bool MotionInterpolator::render(pl_renderer renderer, const struct pl_frame_mix *mix,
                                 const struct pl_frame *target, const struct pl_render_params *params)
 {
@@ -427,6 +570,12 @@ bool MotionInterpolator::render(pl_renderer renderer, const struct pl_frame_mix 
 		stat.fallback++;
 		return false;
 	}
+	if (mix->num_frames < 1) {
+		stat.fallback++;
+		return false;
+	}
+	if (low_latency)
+		return renderLowLatency(renderer, mix, target, params);
 
 	// Find the real frames on either side of this vsync.
 	int ia = -1;
@@ -468,22 +617,9 @@ bool MotionInterpolator::render(pl_renderer renderer, const struct pl_frame_mix 
 		stat.fallback++;
 		return false;
 	}
-	if (w != width || h != height) {
-		reset();
-		width = w;
-		height = h;
-		int lw = w, lh = h;
-		bool ok = ensureTex(&output, w, h, fmt_rgba16f);
-		for (int l = 0; l < 3 && ok; l++) {
-			lw = std::max(1, lw / 2);
-			lh = std::max(1, lh / 2);
-			ok = ensureTex(&flow[l], lw, lh, fmt_rgba16f) && ensureTex(&flow_tmp[l], lw, lh, fmt_rgba16f);
-		}
-		if (!ok) {
-			width = height = 0;
-			stat.fallback++;
-			return false;
-		}
+	if (!ensureSize(w, h)) {
+		stat.fallback++;
+		return false;
 	}
 
 	// Render target with the video area moved to the origin, for the cache.
