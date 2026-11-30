@@ -345,6 +345,7 @@ private:
     pl_renderer placebo_renderer = {};
     pl_queue placebo_queue = {};
     MotionInterpolator *motion_interp = nullptr;
+    bool mouse_aim_captured = true;
     std::array<pl_tex, 8> placebo_tex{};
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     int vk_decode_queue_index = -1;

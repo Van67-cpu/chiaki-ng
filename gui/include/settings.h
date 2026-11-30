@@ -526,6 +526,15 @@ class Settings : public QObject
 		void SetMotionInterpolationQuality(int q) { settings.setValue("settings/motion_interp_quality", q); }
 		bool GetMotionInterpolationDebugTint() const { return settings.value("settings/motion_interp_debug_tint", false).toBool(); }
 		void SetMotionInterpolationDebugTint(bool e) { settings.setValue("settings/motion_interp_debug_tint", e); }
+		bool GetMotionInterpolationLowLatency() const { return settings.value("settings/motion_interp_low_latency", false).toBool(); }
+		void SetMotionInterpolationLowLatency(bool e) { settings.setValue("settings/motion_interp_low_latency", e); }
+		// Mouse aim: mouse movement drives the right stick, buttons drive R2/L2/R3
+		bool GetMouseAimEnabled() const { return settings.value("settings/mouse_aim_enabled", false).toBool(); }
+		void SetMouseAimEnabled(bool e) { settings.setValue("settings/mouse_aim_enabled", e); }
+		int GetMouseAimSensitivity() const { return settings.value("settings/mouse_aim_sensitivity", 40).toInt(); }
+		void SetMouseAimSensitivity(int v) { settings.setValue("settings/mouse_aim_sensitivity", v); }
+		bool GetMouseAimInvertY() const { return settings.value("settings/mouse_aim_invert_y", false).toBool(); }
+		void SetMouseAimInvertY(bool e) { settings.setValue("settings/mouse_aim_invert_y", e); }
 		void SetPlaceboFrameMixer(PlaceboFrameMixer frame_mixer);
 
 		bool GetPlaceboDeinterlaceEnabled() const;

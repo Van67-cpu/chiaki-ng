@@ -95,6 +95,9 @@ class SdeckHapticsWorker;
 		bool enable_keyboard;
 		bool keyboard_controller_enabled;
 		bool mouse_touch_enabled;
+		bool mouse_aim_enabled = false;
+		int mouse_aim_sensitivity = 40;
+		bool mouse_aim_invert_y = false;
 		bool enable_dualsense;
 		bool auto_regist;
 		float haptic_override;
@@ -229,6 +232,15 @@ class StreamSession : public QObject
 		float haptic_override;
 		bool keyboard_controller_enabled;
 		bool mouse_touch_enabled;
+		// mouse aim (mouse -> right stick)
+		bool mouse_aim_enabled = false;
+		float mouse_aim_sensitivity = 40.f;
+		bool mouse_aim_invert_y = false;
+		ChiakiControllerState mouse_aim_state;
+		double mouse_aim_acc_x = 0.0, mouse_aim_acc_y = 0.0;
+		float mouse_aim_prev_x = 0.f, mouse_aim_prev_y = 0.f;
+		QTimer *mouse_aim_timer = nullptr;
+		void MouseAimTick();
 		bool dpad_regular;
 		bool dpad_regular_touch_switched;
 		uint dpad_touch_shortcut1;
@@ -371,6 +383,9 @@ class StreamSession : public QObject
 		void HandleMouseReleaseEvent(QMouseEvent *event);
 		void HandleMousePressEvent(QMouseEvent *event);
 		void HandleMouseMoveEvent(QMouseEvent *event, qreal width, qreal height);
+		bool MouseAimEnabled() const { return mouse_aim_enabled; }
+		// Relative mouse movement in pixels, while the cursor is captured.
+		void HandleMouseAimDelta(double dx, double dy);
 #if CHIAKI_GUI_ENABLE_SPEEX
 		bool ProcessMicFrame(int16_t *echo_buf);
 #endif

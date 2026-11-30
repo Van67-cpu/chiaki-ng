@@ -39,6 +39,7 @@ public:
 	{
 		uint64_t interpolated = 0;  // vsyncs that received a generated frame
 		uint64_t passthrough = 0;   // vsyncs that showed a real frame unchanged
+		uint64_t extrapolated = 0;  // vsyncs predicted forward (low latency mode)
 		uint64_t fallback = 0;      // calls that returned false (caller renders normally)
 	};
 
@@ -51,6 +52,10 @@ public:
 	void setQuality(Quality q) { quality = q; }
 	// When true, the generated frame is tinted so you can see which frames are synthetic.
 	void setDebugTint(bool enabled) { debug_tint = enabled; }
+	// Low latency mode: always show the newest decoded frame and extrapolate
+	// the motion forward from the previous one, instead of waiting for the next
+	// frame to interpolate. Adds no waiting, at the cost of more artifacts.
+	void setLowLatency(bool enabled) { low_latency = enabled; }
 
 	// Render `mix` into `target`. Returns false when interpolation is not
 	// possible (no frame on each side of the vsync, unsupported formats, GPU
@@ -84,11 +89,17 @@ private:
 	bool downsample(pl_tex src, pl_tex dst, bool to_luma);
 	bool estimate(CachedFrame *a, CachedFrame *b, float t);
 	bool warp(CachedFrame *a, CachedFrame *b, float t);
+	bool warpExtrapolate(CachedFrame *p, CachedFrame *a, float s);
+	bool renderLowLatency(pl_renderer renderer, const struct pl_frame_mix *mix,
+	                      const struct pl_frame *target, const struct pl_render_params *params);
+	bool ensureSize(int w, int h);
+	CachedFrame *findCached(uint64_t sig);
+	bool showReal(pl_renderer renderer, const struct pl_frame *f, const struct pl_frame *target,
+	              const struct pl_render_params *params);
 	bool present(pl_renderer renderer, pl_tex image, const struct pl_frame *target,
 	             const struct pl_render_params *params);
 
 	pl_gpu gpu;
-	pl_log log;
 	pl_dispatch dp = nullptr;
 	pl_fmt fmt_rgba16f = nullptr;
 
@@ -103,6 +114,9 @@ private:
 	int width = 0, height = 0;
 	Quality quality = Quality::Balanced;
 	bool debug_tint = false;
+	bool low_latency = false;
+	uint64_t newest_sig = 0;   // newest real frame seen (low latency mode)
+	uint64_t previous_sig = 0; // the real frame before it
 	Stats stat;
 };
 

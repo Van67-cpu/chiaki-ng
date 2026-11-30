@@ -102,6 +102,10 @@ class QmlSettings : public QObject
 	Q_PROPERTY(bool directFrameMapping READ directFrameMapping WRITE setDirectFrameMapping NOTIFY directFrameMappingChanged)
 	Q_PROPERTY(int motionInterpolationQuality READ motionInterpolationQuality WRITE setMotionInterpolationQuality NOTIFY motionInterpolationChanged)
 	Q_PROPERTY(bool motionInterpolationDebugTint READ motionInterpolationDebugTint WRITE setMotionInterpolationDebugTint NOTIFY motionInterpolationChanged)
+	Q_PROPERTY(bool motionInterpolationLowLatency READ motionInterpolationLowLatency WRITE setMotionInterpolationLowLatency NOTIFY motionInterpolationChanged)
+	Q_PROPERTY(bool mouseAimEnabled READ mouseAimEnabled WRITE setMouseAimEnabled NOTIFY mouseAimChanged)
+	Q_PROPERTY(int mouseAimSensitivity READ mouseAimSensitivity WRITE setMouseAimSensitivity NOTIFY mouseAimChanged)
+	Q_PROPERTY(bool mouseAimInvertY READ mouseAimInvertY WRITE setMouseAimInvertY NOTIFY mouseAimChanged)
 	Q_PROPERTY(bool placeboDeinterlaceEnabled READ placeboDeinterlaceEnabled WRITE setPlaceboDeinterlaceEnabled NOTIFY placeboDeinterlaceEnabledChanged)
 	Q_PROPERTY(int placeboDeinterlacePreset READ placeboDeinterlacePreset WRITE setPlaceboDeinterlacePreset NOTIFY placeboDeinterlacePresetChanged)
 	Q_PROPERTY(int placeboDeinterlaceAlgorithm READ placeboDeinterlaceAlgorithm WRITE setPlaceboDeinterlaceAlgorithm NOTIFY placeboDeinterlaceAlgorithmChanged)
@@ -353,6 +357,14 @@ public:
     void setMotionInterpolationQuality(int q) { settings->SetMotionInterpolationQuality(q); emit motionInterpolationChanged(); }
     bool motionInterpolationDebugTint() const { return settings->GetMotionInterpolationDebugTint(); }
     void setMotionInterpolationDebugTint(bool e) { settings->SetMotionInterpolationDebugTint(e); emit motionInterpolationChanged(); }
+    bool motionInterpolationLowLatency() const { return settings->GetMotionInterpolationLowLatency(); }
+    void setMotionInterpolationLowLatency(bool e) { settings->SetMotionInterpolationLowLatency(e); emit motionInterpolationChanged(); }
+    bool mouseAimEnabled() const { return settings->GetMouseAimEnabled(); }
+    void setMouseAimEnabled(bool e) { settings->SetMouseAimEnabled(e); emit mouseAimChanged(); }
+    int mouseAimSensitivity() const { return settings->GetMouseAimSensitivity(); }
+    void setMouseAimSensitivity(int v) { settings->SetMouseAimSensitivity(v); emit mouseAimChanged(); }
+    bool mouseAimInvertY() const { return settings->GetMouseAimInvertY(); }
+    void setMouseAimInvertY(bool e) { settings->SetMouseAimInvertY(e); emit mouseAimChanged(); }
     void setPlaceboFrameMixer(int mixer);
 
     bool placeboDeinterlaceEnabled() const;
@@ -710,6 +722,7 @@ signals:
     void placeboPlaneDownscalerChanged();
     void placeboFrameMixerChanged();
     void motionInterpolationChanged();
+    void mouseAimChanged();
     void directFrameMappingChanged();
     void placeboDeinterlaceEnabledChanged();
     void placeboDeinterlacePresetChanged();
